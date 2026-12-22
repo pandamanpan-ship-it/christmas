@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Mitr:wght@400;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;font-family:Mitr,sans-serif;background:linear-gradient(#081b33,#0d3b2e);color:#fff;text-align:center;padding:16px}
+h1{margin:8px 0 20px;font-size:clamp(28px,5vw,56px);color:#ffd45c}
+.wrap{display:flex;flex-wrap:wrap;gap:24px;justify-content:center;align-items:flex-start}
+.card{background:#fffaf0;color:#17352a;border:6px solid #c8102e;border-radius:20px;padding:20px;width:min(340px,100%)}
+#wheelBox{width:min(640px,100%,80vh);position:relative}
+#ticker{font-size:clamp(24px,4vw,44px);font-weight:600;color:#ffd45c;min-height:1.6em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#stage{position:relative}
+#stage::before{content:"";position:absolute;top:-4px;left:50%;margin-left:-22px;border:22px solid transparent;border-top:44px solid #ffd45c;z-index:2;filter:drop-shadow(0 3px 3px #000)}
+canvas{width:100%;display:block}
+button,input{font:inherit;font-size:20px;border-radius:12px;padding:12px 20px;width:100%;margin-top:10px}
+input{border:3px solid #17663f}
+button{border:0;background:#c8102e;color:#fff;font-weight:600;cursor:pointer}
+button:disabled{opacity:.5}
+button:focus-visible,input:focus-visible{outline:4px solid #ffd45c}
+#spin{font-size:30px}
+#qr{display:flex;justify-content:center;margin:8px 0}
+dialog{border:8px solid #ffd45c;border-radius:24px;background:#c8102e;color:#fff;text-align:center;width:min(720px,92vw)}
+dialog::backdrop{background:#000b}
+#winner{font-size:clamp(40px,9vw,88px);font-weight:600;margin:16px 0;overflow-wrap:anywhere}
+dialog button{background:#fff;color:#c8102e}
+.snow{position:fixed;top:-20px;pointer-events:none;animation:fall linear infinite;opacity:.7}
+@keyframes fall{to{transform:translateY(110vh)}}
+@media (prefers-reduced-motion:reduce){.snow{display:none}}
+[hidden]{display:none!important}
+#host:not([hidden]){display:flex;align-items:center;justify-content:center;min-height:calc(100vh - 32px)}
+#wheel{cursor:pointer;border-radius:50%}
+#wheel:focus-visible,#toggle:focus-visible{outline:4px solid #ffd45c}
+#toggle{position:fixed;right:16px;bottom:16px;width:64px;height:64px;margin:0;padding:0;border-radius:50%;font-size:32px;z-index:3}
+#panel{position:fixed;right:16px;bottom:92px;max-height:calc(100vh - 110px);overflow:auto;z-index:3}
+#panel button{font-size:14px;padding:8px}
+.bulb{position:fixed;top:4px;width:14px;height:14px;border-radius:50%;animation:blink 1.2s infinite alternate}
+.confetti{position:fixed;top:-20px;width:10px;height:16px;pointer-events:none;animation:fall 3s linear forwards}
+@keyframes blink{to{opacity:.3}}
+@media (prefers-reduced-motion:reduce){.bulb{animation:none}.confetti{display:none}}
+</style>
+</head>
+<body>
+
+<div id="join" class="card" style="margin:auto" hidden>
+  <h2>ลงทะเบียนลุ้นรางวัล 🎁</h2>
+  <input id="name" maxlength="40" placeholder="ชื่อของคุณ" aria-label="ชื่อของคุณ">
+  <button id="send">ลงทะเบียน</button>
+  <p id="msg" role="status"></p>
+</div>
+
+<div id="host" hidden>
+  <div id="wheelBox">
+    <div id="ticker" aria-live="polite"></div>
+    <div id="stage"><canvas id="wheel" width="1000" height="1000" role="button" tabindex="0" aria-label="กดเพื่อหมุนวงล้อ"></canvas></div>
+  </div>
+  <button id="toggle" aria-label="เปิดหรือปิด QR code" aria-expanded="false">🎁</button>
+  <div id="panel" class="card" hidden>
+    <h2>สแกนเพื่อลงทะเบียน</h2>
+    <div id="qr"></div>
+    <p id="note"></p>
+    <p>ลงทะเบียนแล้ว <span id="count">0</span> คน</p>
+    <button id="clear">ล้างรายชื่อทั้งหมด</button>
+  </div>
+</div>
+
+<dialog id="pop">
+  <h2>🎉 ผู้โชคดีคือ 🎉</h2>
+  <div id="winner"></div>
+  <button id="drop">ตัดชื่อนี้ออกจากวงล้อ</button>
+  <button id="close">ปิด</button>
+</dialog>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+// ★ วาง URL ของ Apps Script (ลงท้าย /exec) ระหว่างเครื่องหมาย ' ' บรรทัดล่างนี้
+const API = '';
+
+const PAGE = new URLSearchParams(location.search).get('p') === 'join' ? 'join' : 'host';
+const live = API.trim().endsWith('/exec') && location.protocol.startsWith('http');
+
+for (let i = 0; i < 40; i++) {
+  const s = document.createElement('span');
+  s.className = 'snow'; s.textContent = '❄';
+  s.style.cssText = `left:${Math.random()*100}vw;font-size:${10+Math.random()*18}px;animation-duration:${7+Math.random()*9}s;animation-delay:-${Math.random()*12}s`;
+  document.body.appendChild(s);
+}
+
+const call = (action, value, ok, fail) =>
+  fetch(API.trim(), { method: 'POST', body: new URLSearchParams({ action, value }) })
+    .then(r => r.json()).then(d => ok(d.result))
+    .catch(fail || (() => {}));
+
+if (!live && PAGE === 'join') $('msg').textContent = '⚠️ ระบบยังไม่ได้เชื่อมกับ Google Sheet';
+
+for (let i = 0; i < 24; i++) {
+  const b = document.createElement('span');
+  b.className = 'bulb';
+  const c = ['#ff3b4e','#ffd45c','#3ddc84','#4db8ff'][i % 4];
+  b.style.cssText = `left:${i*100/24+1}vw;background:${c};box-shadow:0 0 14px ${c};animation-delay:-${i%3*.4}s`;
+  document.body.appendChild(b);
+}
+
+if (PAGE === 'join') {
+  $('join').hidden = false;
+  $('send').disabled = !live;
+  $('send').onclick = () => {
+    const name = $('name').value.trim();
+    if (!name) { $('msg').textContent = 'กรุณาพิมพ์ชื่อ'; return; }
+    $('send').disabled = true;
+    $('msg').textContent = 'กำลังส่ง…';
+    let tries = 0;
+    const send = () => call('register', name, r => {
+      if (r === 'ok') { $('msg').textContent = `ลงทะเบียนแล้ว ขอให้โชคดีนะ ${name} 🎁`; $('name').disabled = true; }
+      else { $('msg').textContent = r; $('send').disabled = false; }
+    }, () => {
+      if (++tries < 4) return setTimeout(send, 1500 + Math.random()*3000);
+      $('msg').textContent = 'ส่งไม่สำเร็จ กรุณากดอีกครั้ง'; $('send').disabled = false;
+    });
+    send();
+  };
+} else host();
+
+function host() {
+  $('host').hidden = false;
+  let all = live ? [] : ['สมชาย','สมหญิง','มานี','ปิติ','ชูใจ','วีระ','ดวงใจ','แก้ว'];
+  const removed = new Set();
+  let names = [], rot = 0, spinning = false, pin = '', picked = '';
+  try { pin = sessionStorage.getItem('pin') || ''; } catch (e) {}
+  const screen = $('wheel').getContext('2d');
+  const face = document.createElement('canvas');
+  face.width = face.height = 1000;
+  const ctx = face.getContext('2d');
+  let drawn = null;
+  const colors = ['#c8102e','#17663f','#fffaf0','#e0a526'];
+
+  function paint() {
+    // เกิน 120 ชื่อ ตัวหนังสือจะอ่านไม่ออก จึงแสดงเป็นช่องสีแทน (ยังสุ่มจากทุกชื่อ)
+    const many = names.length > 120;
+    const n = many ? 48 : names.length, R = 480, seg = 2*Math.PI/(n || 1);
+    ctx.clearRect(0,0,1000,1000);
+    ctx.save(); ctx.translate(500,500);
+    for (let i = 0; i < (n || 1); i++) {
+      let c = i % 4;
+      if (n > 1 && i === n-1 && c === 0) c = 1; // ไม่ให้สีติดกันซ้ำ
+      ctx.beginPath(); ctx.moveTo(0,0); ctx.arc(0,0,R,i*seg,(i+1)*seg);
+      ctx.fillStyle = n ? colors[c] : '#17663f'; ctx.fill();
+      if (!n) break;
+      if (many) continue;
+      ctx.save(); ctx.rotate((i+.5)*seg);
+      ctx.fillStyle = c < 2 ? '#fff' : '#17352a';
+      ctx.font = `600 ${Math.max(10, Math.min(44, R*seg*.5))}px Mitr, sans-serif`;
+      ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      ctx.fillText(names[i], R-24, 0, 340);
+      ctx.restore();
+    }
+    ctx.lineWidth = 18; ctx.strokeStyle = '#ffd45c';
+    ctx.beginPath(); ctx.arc(0,0,R,0,7); ctx.stroke();
+    ctx.restore();
+    ctx.beginPath(); ctx.arc(500,500,66,0,7); ctx.fillStyle = '#ffd45c'; ctx.fill();
+    ctx.font = '70px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('🎄',500,505);
+  }
+
+  function draw() {
+    const key = names.join('\n');
+    if (key !== drawn) { paint(); drawn = key; }
+    screen.clearRect(0,0,1000,1000);
+    screen.save(); screen.translate(500,500); screen.rotate(rot);
+    screen.drawImage(face,-500,-500);
+    screen.restore();
+  }
+
+  function refresh() {
+    if (spinning) return;
+    names = all.filter(x => !removed.has(x));
+    $('count').textContent = all.length;
+    draw();
+  }
+
+  function poll() {
+    call('getNames', pin, r => {
+      if (r === null) { ask(); return; }
+      try { sessionStorage.setItem('pin', pin); } catch (e) {}
+      all = r; refresh(); setTimeout(poll, 8000);
+    }, () => setTimeout(poll, 8000));
+  }
+  function ask() {
+    const v = prompt('ใส่รหัสผู้จัดงาน');
+    if (v === null) { started = false; return; }
+    pin = v; started = true; poll();
+  }
+
+  const spin = () => {
+    if (spinning || !names.length) return;
+    spinning = true; $('panel').hidden = true; $('toggle').setAttribute('aria-expanded', false);
+    const n = names.length, seg = 2*Math.PI/n, tau = 2*Math.PI;
+    const w = crypto.getRandomValues(new Uint32Array(1))[0] % n;
+    picked = names[w];
+    const stop = -Math.PI/2 - (w + .15 + Math.random()*.7)*seg;
+    const from = rot, delta = ((stop - from) % tau + tau) % tau + 7*tau;
+    const t0 = performance.now(), D = 6000;
+    let last = 0;
+    requestAnimationFrame(function step(t) {
+      const k = Math.min(1, Math.max(0, (t-t0)/D));
+      rot = from + delta*(1 - Math.pow(1-k, 4));
+      draw();
+      if (t - last > 80) { last = t; $('ticker').textContent = names[Math.floor(Math.random()*n)]; }
+      if (k < 1) return requestAnimationFrame(step);
+      spinning = false;
+      for (let i = 0; i < 90; i++) {
+        const c = document.createElement('span');
+        c.className = 'confetti';
+        c.style.cssText = `left:${Math.random()*100}%;background:${colors[i%4]};animation-delay:${Math.random()}s`;
+        $('pop').appendChild(c);
+        setTimeout(() => c.remove(), 4200);
+      }
+      $('ticker').textContent = picked;
+      $('winner').textContent = picked;
+      $('pop').showModal();
+    });
+  };
+  $('close').onclick = () => { $('pop').close(); $('ticker').textContent = ''; refresh(); };
+  $('wheel').onclick = spin;
+  $('wheel').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); spin(); } };
+  $('drop').onclick = () => { removed.add(picked); $('pop').close(); $('ticker').textContent = ''; refresh(); };
+  $('clear').onclick = () => {
+    if (!confirm('ลบรายชื่อทั้งหมด?')) return;
+    removed.clear();
+    if (live) call('clearNames', pin, () => { all = []; refresh(); });
+    else { all = []; refresh(); }
+  };
+
+  if (location.protocol.startsWith('http'))
+    new QRCode($('qr'), { text: location.origin + location.pathname + '?p=join', width: 260, height: 260 });
+  else $('qr').textContent = 'QR จะแสดงหลังอัปขึ้นเว็บ';
+  if (!live) $('note').textContent = '⚠️ ยังไม่ได้ใส่ URL ของ Apps Script จึงยังลงทะเบียนไม่ได้';
+  let started = false;
+  $('toggle').onclick = () => {
+    const open = $('panel').hidden;
+    $('panel').hidden = !open;
+    $('toggle').setAttribute('aria-expanded', open);
+    if (open && live && !started) ask();
+  };
+  refresh();
+  if (live && pin) { started = true; poll(); }
+}
+</script>
+</body>
+</html>

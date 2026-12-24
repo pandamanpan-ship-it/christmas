@@ -34,6 +34,7 @@ dialog button{background:#fff;color:#c8102e}
 #wheel{cursor:pointer;border-radius:50%}
 #wheel:focus-visible,#toggle:focus-visible{outline:4px solid #ffd45c}
 #toggle{position:fixed;right:16px;bottom:16px;width:64px;height:64px;margin:0;padding:0;border-radius:50%;font-size:32px;z-index:3}
+#connect{position:fixed;left:16px;bottom:16px;width:64px;height:64px;margin:0;padding:0;border-radius:50%;font-size:30px;z-index:3}
 #panel{position:fixed;right:16px;bottom:92px;max-height:calc(100vh - 110px);overflow:auto;z-index:3}
 #panel button{font-size:14px;padding:8px}
 .bulb{position:fixed;top:4px;width:14px;height:14px;border-radius:50%;animation:blink 1.2s infinite alternate}
@@ -49,12 +50,12 @@ dialog button{background:#fff;color:#c8102e}
     <div id="ticker" aria-live="polite"></div>
     <div id="stage"><canvas id="wheel" width="1000" height="1000" role="button" tabindex="0" aria-label="กดเพื่อหมุนวงล้อ"></canvas></div>
   </div>
+  <button id="connect" aria-label="รีเฟรชข้อมูล" title="รีเฟรชข้อมูล">🔄</button>
   <button id="toggle" aria-label="เปิดหรือปิด QR code" aria-expanded="false">🎁</button>
   <div id="panel" class="card" hidden>
     <h2>สแกนเพื่อลงทะเบียน</h2>
     <div id="qr"></div>
     <p>ลงทะเบียนแล้ว <span id="count">0</span> คน</p>
-    <button id="connect">🔄 รีเฟรชข้อมูล</button>
     <p id="note" role="status"></p>
   </div>
 </div>
@@ -185,7 +186,8 @@ function host() {
   }
 
   $('connect').onclick = () => {
-    $('note').textContent = 'กำลังรีเฟรช…';
+    if (!spinning) $('ticker').textContent = 'กำลังรีเฟรช…';
+    setTimeout(() => { if (!spinning) $('ticker').textContent = ''; }, 1500);
     load();
   };
 

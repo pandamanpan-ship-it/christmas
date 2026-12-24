@@ -44,14 +44,7 @@ dialog button{background:#fff;color:#c8102e}
 </head>
 <body>
 
-<div id="join" class="card" style="margin:auto" hidden>
-  <h2>ลงทะเบียนลุ้นรางวัล 🎁</h2>
-  <input id="name" maxlength="40" placeholder="ชื่อของคุณ" aria-label="ชื่อของคุณ">
-  <button id="send">ลงทะเบียน</button>
-  <p id="msg" role="status"></p>
-</div>
-
-<div id="host" hidden>
+<div id="host">
   <div id="wheelBox">
     <div id="ticker" aria-live="polite"></div>
     <div id="stage"><canvas id="wheel" width="1000" height="1000" role="button" tabindex="0" aria-label="กดเพื่อหมุนวงล้อ"></canvas></div>
@@ -60,9 +53,10 @@ dialog button{background:#fff;color:#c8102e}
   <div id="panel" class="card" hidden>
     <h2>สแกนเพื่อลงทะเบียน</h2>
     <div id="qr"></div>
-    <p id="note"></p>
     <p>ลงทะเบียนแล้ว <span id="count">0</span> คน</p>
-    <button id="clear">ล้างรายชื่อทั้งหมด</button>
+    <input id="sheet" placeholder="วางลิงก์ Google Sheet คำตอบ" aria-label="ลิงก์ Google Sheet คำตอบ">
+    <button id="connect">เชื่อมต่อรายชื่อ</button>
+    <p id="note" role="status"></p>
   </div>
 </div>
 
@@ -76,11 +70,7 @@ dialog button{background:#fff;color:#c8102e}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-// ★ วาง URL ของ Apps Script (ลงท้าย /exec) ระหว่างเครื่องหมาย ' ' บรรทัดล่างนี้
-const API = '';
-
-const PAGE = new URLSearchParams(location.search).get('p') === 'join' ? 'join' : 'host';
-const live = API.trim().endsWith('/exec') && location.protocol.startsWith('http');
+const FORM = 'https://forms.gle/Zc9oZd5J2EqapWGt9';
 
 for (let i = 0; i < 40; i++) {
   const s = document.createElement('span');
@@ -88,13 +78,6 @@ for (let i = 0; i < 40; i++) {
   s.style.cssText = `left:${Math.random()*100}vw;font-size:${10+Math.random()*18}px;animation-duration:${7+Math.random()*9}s;animation-delay:-${Math.random()*12}s`;
   document.body.appendChild(s);
 }
-
-const call = (action, value, ok, fail) =>
-  fetch(API.trim(), { method: 'POST', body: new URLSearchParams({ action, value }) })
-    .then(r => r.json()).then(d => ok(d.result))
-    .catch(fail || (() => {}));
-
-if (!live && PAGE === 'join') $('msg').textContent = '⚠️ ระบบยังไม่ได้เชื่อมกับ Google Sheet';
 
 for (let i = 0; i < 24; i++) {
   const b = document.createElement('span');
@@ -104,32 +87,12 @@ for (let i = 0; i < 24; i++) {
   document.body.appendChild(b);
 }
 
-if (PAGE === 'join') {
-  $('join').hidden = false;
-  $('send').disabled = !live;
-  $('send').onclick = () => {
-    const name = $('name').value.trim();
-    if (!name) { $('msg').textContent = 'กรุณาพิมพ์ชื่อ'; return; }
-    $('send').disabled = true;
-    $('msg').textContent = 'กำลังส่ง…';
-    let tries = 0;
-    const send = () => call('register', name, r => {
-      if (r === 'ok') { $('msg').textContent = `ลงทะเบียนแล้ว ขอให้โชคดีนะ ${name} 🎁`; $('name').disabled = true; }
-      else { $('msg').textContent = r; $('send').disabled = false; }
-    }, () => {
-      if (++tries < 4) return setTimeout(send, 1500 + Math.random()*3000);
-      $('msg').textContent = 'ส่งไม่สำเร็จ กรุณากดอีกครั้ง'; $('send').disabled = false;
-    });
-    send();
-  };
-} else host();
+host();
 
 function host() {
-  $('host').hidden = false;
-  let all = live ? [] : ['สมชาย','สมหญิง','มานี','ปิติ','ชูใจ','วีระ','ดวงใจ','แก้ว'];
+  let all = [];
   const removed = new Set();
-  let names = [], rot = 0, spinning = false, pin = '', picked = '';
-  try { pin = sessionStorage.getItem('pin') || ''; } catch (e) {}
+  let names = [], rot = 0, spinning = false, picked = '';
   const screen = $('wheel').getContext('2d');
   const face = document.createElement('canvas');
   face.width = face.height = 1000;
@@ -181,18 +144,55 @@ function host() {
     draw();
   }
 
-  function poll() {
-    call('getNames', pin, r => {
-      if (r === null) { ask(); return; }
-      try { sessionStorage.setItem('pin', pin); } catch (e) {}
-      all = r; refresh(); setTimeout(poll, 8000);
-    }, () => setTimeout(poll, 8000));
+  let link = '', timer, seq = 0;
+  try { link = localStorage.getItem('sheet') || ''; } catch (e) {}
+
+  function load() {
+    clearTimeout(timer);
+    const id = (link.match(/\/d\/([\w-]{20,})/) || [])[1];
+    if (!id || link.includes('/forms/')) { $('note').textContent = link ? 'ต้องเป็นลิงก์ Google Sheet ไม่ใช่ลิงก์ฟอร์ม' : ''; return; }
+    const gid = (link.match(/gid=(\d+)/) || [])[1];
+    const cb = 'gv' + (++seq), tag = document.createElement('script');
+    let done = false;
+    const finish = msg => {
+      if (done) return;
+      done = true; tag.remove(); window[cb] = () => {};
+      if (cb !== 'gv' + seq) return;
+      $('note').textContent = msg;
+      timer = setTimeout(load, 8000);
+    };
+    const fail = () => finish('อ่านชีตไม่ได้ ตรวจว่าแชร์เป็น “ทุกคนที่มีลิงก์ > ผู้มีสิทธิ์อ่าน”');
+    window[cb] = d => {
+      if (cb !== 'gv' + seq) return;
+      if (d.status === 'error') return fail();
+      const heads = d.table.cols.map(c => c.label || '');
+      const col = word => heads.findIndex(h => h.includes(word));
+      const nm = col('ชื่อ'), pre = col('คำนำหน้า'), grp = col('กลุ่ม');
+      if (nm < 0) return finish('ไม่พบคอลัมน์ “ชื่อ-สกุล” ตรวจว่าเป็นแท็บคำตอบของฟอร์ม');
+      const found = new Set();
+      for (const row of d.table.rows) {
+        const get = i => i < 0 || !row.c[i] || row.c[i].v == null ? '' : String(row.c[i].v).trim();
+        if (!get(nm)) continue;
+        found.add(get(pre) + get(nm) + (get(grp) ? ` (${get(grp)})` : ''));
+      }
+      all = [...found].slice(0, 5000);
+      refresh();
+      finish('✅ เชื่อมต่อแล้ว');
+    };
+    tag.src = `https://docs.google.com/spreadsheets/d/${id}/gviz/tq?tqx=responseHandler:${cb}&headers=1` + (gid ? `&gid=${gid}` : '') + `&t=${Date.now()}`;
+    tag.onerror = fail;
+    document.body.appendChild(tag);
+    setTimeout(fail, 15000);
   }
-  function ask() {
-    const v = prompt('ใส่รหัสผู้จัดงาน');
-    if (v === null) { started = false; return; }
-    pin = v; started = true; poll();
-  }
+
+  $('sheet').value = link;
+  $('connect').onclick = () => {
+    link = $('sheet').value.trim();
+    try { localStorage.setItem('sheet', link); } catch (e) {}
+    all = []; removed.clear(); refresh();
+    $('note').textContent = 'กำลังเชื่อมต่อ…';
+    load();
+  };
 
   const spin = () => {
     if (spinning || !names.length) return;
@@ -227,26 +227,14 @@ function host() {
   $('wheel').onclick = spin;
   $('wheel').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); spin(); } };
   $('drop').onclick = () => { removed.add(picked); $('pop').close(); $('ticker').textContent = ''; refresh(); };
-  $('clear').onclick = () => {
-    if (!confirm('ลบรายชื่อทั้งหมด?')) return;
-    removed.clear();
-    if (live) call('clearNames', pin, () => { all = []; refresh(); });
-    else { all = []; refresh(); }
-  };
-
-  if (location.protocol.startsWith('http'))
-    new QRCode($('qr'), { text: location.origin + location.pathname + '?p=join', width: 260, height: 260 });
-  else $('qr').textContent = 'QR จะแสดงหลังอัปขึ้นเว็บ';
-  if (!live) $('note').textContent = '⚠️ ยังไม่ได้ใส่ URL ของ Apps Script จึงยังลงทะเบียนไม่ได้';
-  let started = false;
+  new QRCode($('qr'), { text: FORM, width: 260, height: 260 });
   $('toggle').onclick = () => {
     const open = $('panel').hidden;
     $('panel').hidden = !open;
     $('toggle').setAttribute('aria-expanded', open);
-    if (open && live && !started) ask();
   };
   refresh();
-  if (live && pin) { started = true; poll(); }
+  load();
 }
 </script>
 </body>

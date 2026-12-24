@@ -193,7 +193,7 @@ function host() {
 
   const spin = () => {
     if (spinning) return;
-    if (!names.length) { $('ticker').textContent = 'ยังไม่มีรายชื่อ กด 🔄 เพื่อโหลด'; return; }
+    if (!names.length) { $('ticker').textContent = $('note').textContent.startsWith('อ่าน') || $('note').textContent.startsWith('ไม่พบ') ? $('note').textContent : 'ยังไม่มีรายชื่อในชีต กด 🔄'; $('ticker').style.whiteSpace = 'normal'; load(); return; }
     spinning = true;
     $('panel').hidden = true; $('toggle').setAttribute('aria-expanded', false);
     const n = names.length, tau = 2*Math.PI;
@@ -230,7 +230,7 @@ function host() {
   $('wheel').onclick = spin;
   $('wheel').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); spin(); } };
 
-  new QRCode($('qr'), { text: FORM, width: 260, height: 260 });
+  try { new QRCode($('qr'), { text: FORM, width: 260, height: 260 }); } catch (e) { $('qr').textContent = FORM; }
   $('toggle').onclick = () => {
     const open = $('panel').hidden;
     $('panel').hidden = !open;
